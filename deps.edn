@@ -1,0 +1,20 @@
+{:paths ["src"]
+ :deps {org.clojure/clojure {:mvn/version "1.10.1"}
+        dk.ative/docjure {:mvn/version "1.18.0"}}
+ :aliases
+ {:nrepl
+  {:extra-deps {nrepl/nrepl {:mvn/version "1.7.0"}}
+   :main-opts ["-m" "nrepl.cmdline" "--port" "0"]
+   :extra-paths ["test"]}
+
+  :test
+  {:extra-paths ["test"]
+   :extra-deps {io.github.cognitect-labs/test-runner {:git/tag "v0.5.1"
+                                                      :git/sha "dfb30dd"}}
+   :main-opts ["-m" "cognitect.test-runner"]
+   :exec-fn cognitect.test-runner.api/test}
+
+  :build
+  {:deps {io.github.clojure/tools.build {:mvn/version "0.10.10"}
+          slipset/deps-deploy {:mvn/version "0.2.2"}}
+   :ns-default build}}}
