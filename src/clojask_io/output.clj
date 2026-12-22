@@ -3,11 +3,25 @@
             [clojask-io.core :refer :all]
             [dk.ative.docjure.spreadsheet :as ds]))
 
+(defn- quote-cell
+  "value as the text of a cell: in double quotes, with those inside doubled,
+   if it could not be read back otherwise"
+  [value ^String sep]
+  (let [^String text (str value)]
+    ;; the first character of sep is enough: a| before || would read as ||
+    (if (and (neg? (.indexOf text (int (.charAt sep 0))))
+             (neg? (.indexOf text (int \")))
+             (neg? (.indexOf text (int \newline)))
+             (neg? (.indexOf text (int \return))))
+      text
+      (str "\"" (str/replace text "\"" "\"\"") "\""))))
+
 (defn write-csv
-  "output to a csv file using a collection of collections"
+  "output to a csv file using a collection of collections; cells that contain
+   the separator, a double quote or a line break are quoted as in RFC 4180"
   [writer seq sep]
   (doseq [row seq]
-    (.write writer (str (str/join sep row) "\n"))))
+    (.write writer (str (str/join sep (map #(quote-cell % sep) row)) "\n"))))
 
 (defn write-excel
   "Create an excel file and write the vectors to it."

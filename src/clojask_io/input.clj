@@ -4,7 +4,8 @@
             [clojask-io.output :refer :all]
             [clojask-io.core :refer :all]
             [clojask-io.delimiter]
-            [dk.ative.docjure.spreadsheet :as excel]))
+            [dk.ative.docjure.spreadsheet :as excel])
+  (:import [java.util.regex Matcher Pattern]))
 
 (defn- get-online-size
   "get the size of the response file, nil if the server does not report it"
@@ -31,6 +32,80 @@
      (cons line (closing-line-seq reader))
      (do (.close reader) nil))))
 
+(def ^:private max-quoted-size
+  "How many characters a quoted cell may have. Without a limit, a quote that
+   is never closed would read the rest of a large file into memory."
+  10000000)
+
+(defn- quoted-cell
+  "Read the quoted cell that starts at index start of the first of lines; it
+   may continue on the following ones. Returns its text, the lines from the
+   one it ends on, and the index after its closing quote."
+  [lines start]
+  (let [cell (StringBuilder.)
+        first-line (first lines)]
+    (loop [lines lines
+           start (inc start)]
+      (let [^String line (first lines)]
+        (when (or (nil? line) (> (.length cell) max-quoted-size))
+          (throw (Exception. (str "ERROR: A quoted cell is never closed. It starts on the line: "
+                                  (subs first-line 0 (min 200 (count first-line)))))))
+        (let [end (.indexOf line "\"" (int start))]
+          (cond
+            (neg? end)
+            (do (.append cell line (int start) (.length line))
+                (.append cell "\n")
+                (recur (rest lines) 0))
+
+            ;; a doubled quote stands for one quote
+            (= \" (get line (inc end)))
+            (do (.append cell line (int start) (int (inc end)))
+                (recur lines (+ end 2)))
+
+            :else
+            (do (.append cell line (int start) (int end))
+                [(str cell) lines (inc end)])))))))
+
+(defn- find-separator
+  "Move matcher to the first separator at or after index start that is not
+   empty; false if there is none."
+  [^Matcher matcher start]
+  (cond
+    (not (.find matcher (int start))) false
+    (< (.start matcher) (.end matcher)) true
+    (< (.end matcher) (.regionEnd matcher)) (recur matcher (inc (.end matcher)))
+    :else false))
+
+(defn- parse-row
+  "Read one row from the start of lines. Returns the row and the lines after
+   it."
+  [lines sep]
+  (loop [lines lines
+         start 0
+         row []]
+    (let [[text lines start] (if (= \" (get (first lines) start))
+                               (quoted-cell lines start)
+                               ["" lines start])
+          line (first lines)
+          matcher (re-matcher sep line)
+          found? (find-separator matcher start)
+          row (conj row (str text (subs line start (if found? (.start matcher) (count line)))))]
+      (if found?
+        (recur lines (.end matcher) row)
+        [row (rest lines)]))))
+
+(defn- parse-rows
+  "The rows in lines, lazily. Cells are separated by the regex sep; one that
+   starts with a double quote is read as in RFC 4180."
+  [lines ^Pattern sep]
+  (lazy-seq
+   (when-let [lines (seq lines)]
+     (let [^String line (first lines)]
+       (if (neg? (.indexOf line "\""))
+         (cons (str/split line sep -1) (parse-rows (rest lines) sep))
+         (let [[row lines] (parse-row lines sep)]
+           (cons row (parse-rows lines sep))))))))
+
 (defn csv-local
   "read in a local csv dataset\n
    :data is lazy; the underlying reader closes itself when :data is fully
@@ -39,9 +114,8 @@
   (let [sep (if (string? sep) (clojask-io.delimiter/format-delimiter sep) sep)
         reader (io/reader path)
         data (closing-line-seq reader)
-        data (map #(str/split % sep -1) data)
         data (if (= wrap nil)
-               data
+               (parse-rows data sep)
                (let [wrap-len (count wrap)]
                  (map #(mapv
                         (fn [value]
@@ -50,7 +124,7 @@
                                    (str/ends-with? value wrap))
                             (subs value wrap-len (- (count value) wrap-len))
                             value))
-                        %) data)))
+                        (str/split % sep -1)) data)))
         res {:clojask-io true :path path :data data :close (fn [] (.close reader))}]
     (if stat
       (assoc res :size (get-local-size path))

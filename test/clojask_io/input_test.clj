@@ -93,6 +93,54 @@
   (with-temp-file [path ".csv" "\"a\",\",\"\"\n"]
     (is (= [["a" "\"" ""]] (vec (:data (input/read-file path :wrap "\"")))))))
 
+(defn- rows-of
+  "The rows of a file with the given suffix and content."
+  [suffix content & opts]
+  (with-temp-file [path suffix content]
+    (vec (:data (apply input/read-file path opts)))))
+
+(deftest read-file-quoted-cells
+  (testing "separators, doubled quotes and empty cells"
+    (is (= [["name" "city"] ["Lee, Ann" "HK"]] (rows-of ".csv" "name,city\n\"Lee, Ann\",HK\n")))
+    (is (= [["a" "say \"hi\", x" ""] ["" "\"" "b"]]
+           (rows-of ".csv" "\"a\",\"say \"\"hi\"\", x\",\"\"\n\"\",\"\"\"\",b\n"))))
+  (testing "line breaks, also blank lines and at the edges of a cell"
+    (is (= [["1" "a\n\nb,c" "x"] ["2" "\n" "y"]] (rows-of ".csv" "1,\"a\n\nb,c\",x\r\n2,\"\r\n\",y"))))
+  (testing "a quote inside a cell is an ordinary character"
+    (is (= [["5\" pipe" "a\"b\""] ["ab" "c"]] (rows-of ".csv" "5\" pipe,a\"b\"\n\"a\"b,c\n"))))
+  (testing "other separators"
+    (is (= [["a\tb" "c"]] (rows-of ".tsv" "\"a\tb\"\tc\n")))
+    (is (= [["a, b" "c" ""]] (rows-of ".txt" "\"a, b\", c, \n")))
+    (is (= [["a  b" "c" "d"]] (rows-of ".dat" "\"a  b\"   c d\n")))
+    (is (= [["a;b" "c"]] (rows-of ".csv" "\"a;b\"; c\n" :sep #"; *")))))
+
+(deftest read-file-reports-an-unclosed-quote
+  (is (thrown-with-msg? Exception #"never closed.*: 2,\"b" (rows-of ".csv" "1,a\n2,\"b\n3,c\n")))
+  (with-redefs [input/max-quoted-size 100]
+    (with-temp-file [path ".csv" (apply str "\"a\n" (repeat 1000 "bbbbbbbbb\n"))]
+      (with-tracked-reader [closed?]
+        (is (thrown-with-msg? Exception #"never closed" (first (:data (input/read-file path)))))
+        (is (not @closed?) "stopped before the end of the file")))))
+
+(deftest read-file-stays-lazy-with-quoted-cells
+  (with-temp-file [path ".csv" "\"a\nb\",c\n1,2\n"]
+    (with-tracked-reader [closed?]
+      (let [{:keys [data close]} (input/read-file path)]
+        (is (= ["a\nb" "c"] (first data)))
+        (is (not @closed?))
+        (close)
+        (is @closed?)))))
+
+(deftest written-rows-are-read-back
+  (let [random (java.util.Random. 1)
+        chars "ab \",;|\t\n香"
+        cell #(apply str (repeatedly (.nextInt random 5) (fn [] (nth chars (.nextInt random (count chars))))))
+        rows (vec (repeatedly 2000 #(vec (repeatedly 3 cell))))]
+    (doseq [sep ["," ", " "\t" ";" "|" "||"]]
+      (testing (pr-str sep)
+        (with-temp-file [path ".csv" (write-rows #(output/write-csv %1 %2 sep) rows)]
+          (is (= rows (vec (:data (input/read-file path :sep sep))))))))))
+
 (deftest read-file-rejects-excel-and-unsupported-formats
   (is (thrown-with-msg? Exception #"read-excel" (input/read-file "missing.xlsx")))
   (is (thrown-with-msg? Exception #"parquet is not supported" (input/read-file "missing.parquet"))))
