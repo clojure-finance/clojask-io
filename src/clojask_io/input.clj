@@ -24,6 +24,14 @@
   [path]
   (.length (io/file path)))
 
+(defn- skip-byte-order-mark
+  "Skip the mark that Excel, among others, puts at the start of a UTF-8 file,
+   so that it does not end up in the first cell."
+  [^java.io.BufferedReader reader]
+  (.mark reader 1)
+  (when-not (= 0xFEFF (.read reader))
+    (.reset reader)))
+
 (defn- closing-line-seq
   "like line-seq, but closes the reader when the sequence is fully consumed"
   [^java.io.BufferedReader reader]
@@ -96,13 +104,20 @@
 
 (defn- parse-rows
   "The rows in lines, lazily. Cells are separated by the regex sep; one that
-   starts with a double quote is read as in RFC 4180."
+   starts with a double quote is read as in RFC 4180. Blank lines between
+   rows are skipped."
   [lines ^Pattern sep]
   (lazy-seq
    (when-let [lines (seq lines)]
      (let [^String line (first lines)]
-       (if (neg? (.indexOf line "\""))
+       (cond
+         (.isEmpty line)
+         (parse-rows (rest lines) sep)
+
+         (neg? (.indexOf line "\""))
          (cons (str/split line sep -1) (parse-rows (rest lines) sep))
+
+         :else
          (let [[row lines] (parse-row lines sep)]
            (cons row (parse-rows lines sep))))))))
 
@@ -112,7 +127,7 @@
    consumed, and :close closes it early if consumption stops before the end"
   [path & {:keys [sep stat wrap] :or {sep #"," stat false wrap nil}}]
   (let [sep (if (string? sep) (clojask-io.delimiter/format-delimiter sep) sep)
-        reader (io/reader path)
+        reader (doto (io/reader path) skip-byte-order-mark)
         data (closing-line-seq reader)
         data (if (= wrap nil)
                (parse-rows data sep)
@@ -124,7 +139,8 @@
                                    (str/ends-with? value wrap))
                             (subs value wrap-len (- (count value) wrap-len))
                             value))
-                        (str/split % sep -1)) data)))
+                        (str/split % sep -1))
+                      (remove #{""} data))))
         res {:clojask-io true :path path :data data :close (fn [] (.close reader))}]
     (if stat
       (assoc res :size (get-local-size path))

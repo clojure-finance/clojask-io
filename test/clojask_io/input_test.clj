@@ -114,6 +114,19 @@
     (is (= [["a  b" "c" "d"]] (rows-of ".dat" "\"a  b\"   c d\n")))
     (is (= [["a;b" "c"]] (rows-of ".csv" "\"a;b\"; c\n" :sep #"; *")))))
 
+(deftest read-file-skips-blank-lines
+  (is (= [["a" "b"] ["1" "2"] ["3" "4"]] (rows-of ".csv" "\na,b\n\n\r\n1,2\n3,4\n\n")))
+  (is (= [["a"] [""] [" "]] (rows-of ".csv" "a\n\n\"\"\n \n")) "a quoted empty cell and a space are cells")
+  (is (= [["a" "b"] ["1" "2"]] (rows-of ".csv" "'a','b'\n\n'1','2'\n\n" :wrap "'")))
+  (is (= [["a"]] (rows-of ".csv" (str "a\n" (apply str (repeat 100000 "\n"))))) "however many")
+  (is (= [] (rows-of ".csv" "") (rows-of ".csv" "\n\n"))))
+
+(deftest read-file-skips-a-byte-order-mark
+  (is (= [["a" "b"] ["1" "\uFEFF"]] (rows-of ".csv" "\uFEFFa,b\n1,\uFEFF\n")))
+  (is (= [["a,b" "c"]] (rows-of ".csv" "\uFEFF\"a,b\",c\n")))
+  (is (= [["a" "b"]] (rows-of ".csv" "\uFEFF'a','b'\n" :wrap "'")))
+  (is (= [] (rows-of ".csv" "\uFEFF"))))
+
 (deftest read-file-reports-an-unclosed-quote
   (is (thrown-with-msg? Exception #"never closed.*: 2,\"b" (rows-of ".csv" "1,a\n2,\"b\n3,c\n")))
   (with-redefs [input/max-quoted-size 100]
@@ -135,7 +148,7 @@
   (let [random (java.util.Random. 1)
         chars "ab \",;|\t\n香"
         cell #(apply str (repeatedly (.nextInt random 5) (fn [] (nth chars (.nextInt random (count chars))))))
-        rows (vec (repeatedly 2000 #(vec (repeatedly 3 cell))))]
+        rows (vec (repeatedly 2000 #(vec (repeatedly (inc (.nextInt random 3)) cell))))]
     (doseq [sep ["," ", " "\t" ";" "|" "||"]]
       (testing (pr-str sep)
         (with-temp-file [path ".csv" (write-rows #(output/write-csv %1 %2 sep) rows)]

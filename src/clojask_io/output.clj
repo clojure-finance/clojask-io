@@ -21,7 +21,9 @@
    the separator, a double quote or a line break are quoted as in RFC 4180"
   [writer seq sep]
   (doseq [row seq]
-    (.write writer (str (str/join sep (map #(quote-cell % sep) row)) "\n"))))
+    (let [line (str/join sep (map #(quote-cell % sep) row))]
+      ;; one empty cell: a blank line would be skipped when read
+      (.write writer (str (if (= "" line) "\"\"" line) "\n")))))
 
 (defn write-excel
   "Create an excel file and write the vectors to it."

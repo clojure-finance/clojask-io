@@ -90,6 +90,8 @@ Read in a file as lazy sequence. Optionally, provide size of the file, correspon
 
 {:data `a lazy sequence of vectors representing each row` :close `0-arity function that closes the underlying reader (only needed if :data is not fully consumed; consuming :data to the end closes it automatically)` [:size `the size in byte`] [:output `output function`]}
 
+Blank lines are skipped, and so is a byte order mark at the start of the file, which Excel writes for "CSV UTF-8".
+
 **Quoted cells**
 
 A cell that starts with a double quote is read as in [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180): it ends at the next single double quote, can contain separators and line breaks (read as `\n`), and `""` in it stands for one `"`. The surrounding quotes are not part of the value. A quote further on in a cell is an ordinary character. A quoted cell that is never closed, or longer than 10 million characters, throws an exception.
@@ -124,7 +126,7 @@ Read in an excel file as a sequence of rows (loaded eagerly, unlike `read-file`)
 
 #### `write-csv`
 
-Synchronously write a collection of collections to a csv-like file. A cell that contains a double quote, a line break or the (first character of the) separator is written in double quotes, with the quotes in it doubled, so `read-file` reads the same value back.
+Synchronously write a collection of collections to a csv-like file. A cell that contains a double quote, a line break or the (first character of the) separator is written in double quotes, with the quotes in it doubled, so `read-file` reads the same value back. A row of one empty cell is written as `""`, since blank lines are skipped when reading.
 
 | Argument    | Type                     | Function                                     | Remarks                                                      |
 | ----------- | ------------------------ | -------------------------------------------- | ------------------------------------------------------------ |
