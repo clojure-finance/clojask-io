@@ -9,13 +9,13 @@ Available on Clojars: [![Clojars Project](https://img.shields.io/clojars/v/com.g
 Leiningen:
 
 ```clojure
-[com.github.clojure-finance/clojask-io "1.0.9"]
+[com.github.clojure-finance/clojask-io "1.0.10"]
 ```
 
 deps.edn:
 
 ```clojure
-com.github.clojure-finance/clojask-io {:mvn/version "1.0.9"}
+com.github.clojure-finance/clojask-io {:mvn/version "1.0.10"}
 ```
 
 ## Usage
