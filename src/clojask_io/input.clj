@@ -102,24 +102,56 @@
         (recur lines (.end matcher) row)
         [row (rest lines)]))))
 
+(defn- literal-text
+  "The text that the regex sep matches if it can match nothing else, such as
+   a quoted pattern or one without special characters; else nil."
+  [^Pattern sep]
+  (let [pattern (.pattern sep)]
+    (when (zero? (.flags sep))
+      (cond
+        (re-matches #"[^\\\[\](){}.*+?^$|]+" pattern)
+        pattern
+
+        (and (str/starts-with? pattern "\\Q")
+             (str/ends-with? pattern "\\E")
+             (< 4 (count pattern))
+             (not (str/includes? (subs pattern 2 (- (count pattern) 2)) "\\E")))
+        (subs pattern 2 (- (count pattern) 2))))))
+
+(defn- split-literal
+  "line split at every sep, like (str/split line pattern -1) for a pattern
+   that matches just sep, without the cost of a regex."
+  [^String line ^String sep]
+  (let [width (.length sep)
+        cells (java.util.ArrayList. 16)]
+    (loop [start 0]
+      (let [end (.indexOf line sep (int start))]
+        (if (neg? end)
+          (.add cells (.substring line (int start)))
+          (do (.add cells (.substring line (int start) (int end)))
+              (recur (+ end width))))))
+    (clojure.lang.LazilyPersistentVector/createOwning (.toArray cells))))
+
 (defn- parse-rows
   "The rows in lines, lazily. Cells are separated by the regex sep; one that
    starts with a double quote is read as in RFC 4180. Blank lines between
-   rows are skipped."
-  [lines ^Pattern sep]
+   rows are skipped. literal is the text that sep matches if it matches
+   nothing else (see literal-text), else nil."
+  [lines ^Pattern sep ^String literal]
   (lazy-seq
    (when-let [lines (seq lines)]
      (let [^String line (first lines)]
        (cond
          (.isEmpty line)
-         (parse-rows (rest lines) sep)
+         (parse-rows (rest lines) sep literal)
 
          (neg? (.indexOf line "\""))
-         (cons (str/split line sep -1) (parse-rows (rest lines) sep))
+         (cons (if literal (split-literal line literal) (str/split line sep -1))
+               (parse-rows (rest lines) sep literal))
 
          :else
          (let [[row lines] (parse-row lines sep)]
-           (cons row (parse-rows lines sep))))))))
+           (cons row (parse-rows lines sep literal))))))))
 
 (defn csv-local
   "read in a local csv dataset\n
@@ -130,7 +162,7 @@
         reader (doto (io/reader path) skip-byte-order-mark)
         data (closing-line-seq reader)
         data (if (= wrap nil)
-               (parse-rows data sep)
+               (parse-rows data sep (literal-text sep))
                (let [wrap-len (count wrap)]
                  (map #(mapv
                         (fn [value]

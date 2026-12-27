@@ -165,3 +165,16 @@
       (is (= [["a" "b"] [1.0 2.0]] (map vec (:data res))))
       (is (= (.length (io/file path)) (:size res)))
       (is (nil? ((:close res)))))))
+
+(deftest literal-separators-split-like-regexes
+  ;; separators that match one text only are split without a regex
+  (doseq [[sep suffix] [["," ".csv"] ["|" ".csv"] ["||" ".csv"] [", " ".csv"] ["\t" ".tsv"] ["." ".csv"] ["\\E" ".csv"]]]
+    (let [lines [["a" "b" "c"] ["" "" ""] ["1" "" "3"] ["x" "y" ""] ["only"]]
+          text (apply str (map #(str (clojure.string/join sep %) "\n") lines))]
+      (with-temp-file [path suffix text]
+        (is (= lines (:data (input/read-file path :sep sep))) (pr-str sep)))))
+  (testing "a regex is still a regex"
+    (with-temp-file [path ".csv" "a1b22c\n,1\n"]
+      (is (= [["a" "b" "c"] ["," ""]] (:data (input/read-file path :sep #"\d+"))))
+      (is (= [["a1b22c"] ["" "1"]] (:data (input/read-file path :sep #","))))
+      (is (= [["a" "b22c"] ["," ""]] (:data (input/read-file path :sep #"(?i)1")))))))
