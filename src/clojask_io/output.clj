@@ -6,7 +6,7 @@
 (defn- quote-cell
   "value as the text of a cell: in double quotes, with those inside doubled,
    if it could not be read back otherwise"
-  [value ^String sep]
+  ^String [value ^String sep]
   (let [^String text (str value)]
     ;; the first character of sep is enough: a| before || would read as ||
     (if (and (neg? (.indexOf text (int (.charAt sep 0))))
@@ -19,11 +19,22 @@
 (defn write-csv
   "output to a csv file using a collection of collections; cells that contain
    the separator, a double quote or a line break are quoted as in RFC 4180"
-  [writer seq sep]
-  (doseq [row seq]
-    (let [line (str/join sep (map #(quote-cell % sep) row))]
-      ;; one empty cell: a blank line would be skipped when read
-      (.write writer (str (if (= "" line) "\"\"" line) "\n")))))
+  [^java.io.Writer writer seq sep]
+  (let [^String sep sep]
+    (doseq [row seq]
+      (let [line (StringBuilder.)]
+        (reduce (fn [first? cell]
+                  (when-not first?
+                    (.append line sep))
+                  (.append line ^String (quote-cell cell sep))
+                  false)
+                true
+                row)
+        ;; one empty cell: a blank line would be skipped when read
+        (when (zero? (.length line))
+          (.append line "\"\""))
+        (.append line \newline)
+        (.write writer (.toString line))))))
 
 (defn write-excel
   "Create an excel file and write the vectors to it."
