@@ -16,25 +16,36 @@
       text
       (str "\"" (str/replace text "\"" "\"\"") "\""))))
 
+(def ^:private flush-size
+  "write-csv hands its text to the writer whenever it has more characters
+   than this, so the rows of a long lazy sequence are not held in memory."
+  8192)
+
 (defn write-csv
   "output to a csv file using a collection of collections; cells that contain
    the separator, a double quote or a line break are quoted as in RFC 4180"
   [^java.io.Writer writer seq sep]
-  (let [^String sep sep]
+  (let [^String sep sep
+        ;; one builder for all the rows: one per row grew several times
+        text (StringBuilder. 256)]
     (doseq [row seq]
-      (let [line (StringBuilder.)]
+      (let [start (.length text)]
         (reduce (fn [first? cell]
                   (when-not first?
-                    (.append line sep))
-                  (.append line ^String (quote-cell cell sep))
+                    (.append text sep))
+                  (.append text ^String (quote-cell cell sep))
                   false)
                 true
                 row)
         ;; one empty cell: a blank line would be skipped when read
-        (when (zero? (.length line))
-          (.append line "\"\""))
-        (.append line \newline)
-        (.write writer (.toString line))))))
+        (when (= start (.length text))
+          (.append text "\"\""))
+        (.append text \newline)
+        (when (< (long flush-size) (.length text))
+          (.write writer (.toString text))
+          (.setLength text 0))))
+    (when (pos? (.length text))
+      (.write writer (.toString text)))))
 
 (defn write-excel
   "Create an excel file and write the vectors to it."
